@@ -1,0 +1,586 @@
+\documentclass[a4paper, 11pt]{article}
+
+% ── Packages ──────────────────────────────────────────────
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\geometry{margin=2.2cm}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{
+  positioning, arrows.meta, shapes.geometric, fit,
+  backgrounds, calc, decorations.pathreplacing
+}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{float}
+
+% ── Colors ────────────────────────────────────────────────
+\definecolor{jamaicagold}{HTML}{FED100}
+\definecolor{jamaicagreen}{HTML}{009B3A}
+\definecolor{jamaicablack}{HTML}{1A1A1A}
+\definecolor{cream}{HTML}{FAF8F5}
+\definecolor{llmblue}{HTML}{3B82F6}
+\definecolor{apiviolet}{HTML}{8B5CF6}
+\definecolor{dbamber}{HTML}{F59E0B}
+\definecolor{weathercyan}{HTML}{06B6D4}
+\definecolor{audiored}{HTML}{EF4444}
+\definecolor{langfusepink}{HTML}{EC4899}
+\definecolor{codebg}{HTML}{F5F0E8}
+
+% ── Header / Footer ──────────────────────────────────────
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{jamaicagreen}{\textbf{UsAIn Bot}} — Architecture}
+\fancyhead[R]{\small DATA712 — IA Générative}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ── Listings ──────────────────────────────────────────────
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  framerule=0.4pt,
+  rulecolor=\color{jamaicagreen!40},
+  breaklines=true,
+  columns=fullflexible,
+}
+
+% ── Title ─────────────────────────────────────────────────
+\title{%
+  \vspace{-1cm}
+  {\Huge\textbf{Us\textcolor{jamaicagold}{AI}n Bot}}\\[0.3cm]
+  {\Large Coach de course à pied propulsé par IA générative}\\[0.5cm]
+  {\normalsize Document d'architecture technique}
+}
+\author{%
+  DATA712 — IA Générative \quad|\quad MS Télécom Paris\\[0.2cm]
+  \small Projet de groupe — 2025/2026
+}
+\date{}
+
+% ══════════════════════════════════════════════════════════
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+% ══════════════════════════════════════════════════════════
+\section{Vue d'ensemble}
+
+\textbf{UsAIn Bot} est une application web full-stack de coaching en course à pied.
+Elle exploite l'IA générative (LLM local via Ollama) pour créer des programmes
+d'entraînement personnalisés, les adapter dynamiquement selon les retours de
+l'athlète, et fournir des conseils contextuels intégrant la météo.
+
+L'ensemble fonctionne localement via Docker Compose, sans aucune dépendance
+cloud ni clé API payante.
+
+\subsection{Principes directeurs}
+
+\begin{itemize}[leftmargin=1.5cm]
+  \item[\textcolor{jamaicagreen}{\textbullet}] \textbf{Le LLM décide, Python exécute} — Toutes les décisions créatives
+    (jours d'entraînement, types de séances, périodisation, présentation)
+    sont prises par le LLM. Python ne fait que valider, persister et afficher.
+  \item[\textcolor{jamaicagreen}{\textbullet}] \textbf{Maximiser l'usage de l'IA} — Projet académique sur l'IA générative :
+    chaque interaction utilisateur passe par au moins un appel LLM.
+  \item[\textcolor{jamaicagreen}{\textbullet}] \textbf{100\% local} — Aucun appel à des API propriétaires (OpenAI, etc.).
+    Le LLM tourne sur Ollama, la météo vient d'Open-Meteo (gratuit, sans clé),
+    TTS et STT sont des modèles locaux.
+  \item[\textcolor{jamaicagreen}{\textbullet}] \textbf{Observabilité} — Chaque appel LLM est tracé dans Langfuse pour
+    le suivi de la latence, des tokens, et du regroupement par trace.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════
+\section{Architecture globale}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    node distance=0.8cm and 1.2cm,
+    every node/.style={font=\small},
+    service/.style={
+      rectangle, rounded corners=6pt, draw=#1, fill=#1!8,
+      minimum width=3.2cm, minimum height=1.4cm, align=center,
+      line width=0.8pt
+    },
+    serviceSmall/.style={
+      rectangle, rounded corners=4pt, draw=#1, fill=#1!8,
+      minimum width=2.4cm, minimum height=1.0cm, align=center,
+      line width=0.6pt, font=\footnotesize
+    },
+    dockerBox/.style={
+      rectangle, rounded corners=10pt, draw=gray!60, dashed,
+      line width=1pt, inner sep=12pt
+    },
+    arrowStyle/.style={->, thick, color=#1},
+    labelAbove/.style={font=\scriptsize\itshape, text=gray!70},
+  ]
+
+  % ── Frontend ──
+  \node[service=jamaicagreen] (frontend)
+    {\textbf{Frontend}\\React 18 + Vite\\{\footnotesize nginx :3000}};
+
+  % ── Backend ──
+  \node[service=llmblue, right=2.5cm of frontend] (backend)
+    {\textbf{Backend}\\FastAPI\\{\footnotesize uvicorn :8000}};
+
+  % ── Ollama ──
+  \node[service=jamaicagold, above right=1.0cm and 2.0cm of backend] (ollama)
+    {\textbf{Ollama}\\ministral-3:3b\\{\footnotesize :11434}};
+
+  % ── SQLite ──
+  \node[serviceSmall=dbamber, below=1.2cm of backend] (sqlite)
+    {\textbf{SQLite}\\5 tables};
+
+  % ── Weather ──
+  \node[serviceSmall=weathercyan, above left=1.0cm and -0.3cm of backend] (weather)
+    {\textbf{Open-Meteo}\\Météo 7j};
+
+  % ── Audio ──
+  \node[serviceSmall=audiored, below left=0.6cm and -0.3cm of backend] (audio)
+    {\textbf{Audio}\\Piper TTS\\faster-whisper};
+
+  % ── Langfuse ──
+  \node[service=langfusepink, below right=1.0cm and 2.0cm of backend] (langfuse)
+    {\textbf{Langfuse}\\Observabilité LLM\\{\footnotesize :3001}};
+
+  % ── PostgreSQL ──
+  \node[serviceSmall=langfusepink, below=0.8cm of langfuse] (postgres)
+    {\textbf{PostgreSQL}\\Langfuse DB};
+
+  % ── User ──
+  \node[left=2.0cm of frontend, align=center] (user)
+    {\Large\textbf{👤}\\Athlète};
+
+  % ── Arrows ──
+  % User <-> Frontend
+  \draw[arrowStyle=jamaicagreen, <->]
+    (user) -- node[above, labelAbove] {HTTP / WS} (frontend);
+
+  % Frontend <-> Backend
+  \draw[arrowStyle=llmblue, <->]
+    (frontend) -- node[above, labelAbove] {REST + WebSocket} (backend);
+
+  % Backend -> Ollama
+  \draw[arrowStyle=jamaicagold, ->]
+    (backend) -- node[above, labelAbove, sloped] {litellm} (ollama);
+
+  % Backend -> SQLite
+  \draw[arrowStyle=dbamber, <->]
+    (backend) -- node[right, labelAbove] {SQLAlchemy} (sqlite);
+
+  % Backend -> Weather
+  \draw[arrowStyle=weathercyan, ->]
+    (backend) -- node[left, labelAbove] {httpx} (weather);
+
+  % Backend -> Audio
+  \draw[arrowStyle=audiored, <->]
+    (backend) -- node[left, labelAbove] {} (audio);
+
+  % Backend -> Langfuse
+  \draw[arrowStyle=langfusepink, ->]
+    (backend) -- node[above, labelAbove, sloped] {callbacks litellm} (langfuse);
+
+  % Langfuse -> PostgreSQL
+  \draw[arrowStyle=langfusepink, <->]
+    (langfuse) -- (postgres);
+
+  % ── Docker box ──
+  \begin{scope}[on background layer]
+    \node[dockerBox, fit=(frontend)(backend)(sqlite)(audio)(langfuse)(postgres)(ollama)(weather),
+          label={[font=\footnotesize\bfseries, text=gray!60]above left:Docker Compose}] {};
+  \end{scope}
+
+\end{tikzpicture}
+\caption{Architecture des services Docker Compose}
+\label{fig:architecture}
+\end{figure}
+
+% ══════════════════════════════════════════════════════════
+\section{Pipeline LLM — Routage et handlers}
+
+Le cœur de l'application est un pipeline multi-étapes orchestré par Python.
+Chaque message utilisateur passe d'abord par un \textbf{routeur LLM} qui
+classifie l'intention, puis est dispatché vers le handler approprié.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    every node/.style={font=\small},
+    handler/.style={
+      rectangle, rounded corners=4pt, draw=jamaicagreen, fill=jamaicagreen!10,
+      minimum width=2.6cm, minimum height=0.9cm, align=center,
+      line width=0.6pt
+    },
+    substep/.style={
+      rectangle, rounded corners=3pt, draw=jamaicagold, fill=jamaicagold!10,
+      minimum width=2.4cm, minimum height=0.7cm, align=center,
+      line width=0.5pt, font=\scriptsize
+    },
+    llmCall/.style={
+      circle, draw=jamaicagold, fill=jamaicagold!20,
+      minimum size=0.55cm, font=\footnotesize\bfseries, inner sep=1pt
+    },
+  ]
+
+  % ── User message ──
+  \node[rectangle, rounded corners=4pt, draw=gray, fill=gray!10,
+        minimum width=2.8cm, minimum height=0.9cm, align=center,
+        line width=0.6pt] (msg) at (0, 0) {Message utilisateur};
+
+  % ── Router ──
+  \node[rectangle, rounded corners=4pt, draw=llmblue, fill=llmblue!10,
+        minimum width=2.8cm, minimum height=0.9cm, align=center,
+        line width=0.6pt] (router) at (0, -1.6) {\textbf{Router LLM}\\classification d'intention};
+  \node[llmCall] at (2.0, -1.6) {1};
+  \draw[->, thick] (msg) -- (router);
+
+  % ── Four handlers (absolute positions, well spaced) ──
+  \node[handler] (conv)   at (-5.5, -4.2) {\textbf{Conversation}\\réponse coach};
+  \node[handler] (create) at (-1.8, -4.2) {\textbf{Créer programme}\\pipeline 4 étapes};
+  \node[handler] (modify) at ( 1.8, -4.2) {\textbf{Modifier progr.}\\analyser + répondre};
+  \node[handler] (meteo)  at ( 5.5, -4.2) {\textbf{Météo}\\conseil running};
+
+  % ── LLM call badges ──
+  \node[llmCall] at (-3.95, -4.2) {1};
+  \node[llmCall] at (-0.2, -4.2) {4};
+  \node[llmCall] at ( 3.4, -4.2) {2};
+  \node[llmCall] at ( 7.1, -4.2) {1};
+
+  % ── Arrows from router ──
+  \draw[->, thick, jamaicagreen]
+    (router.south) -- ++(0,-0.5) -| (conv.north)
+    node[pos=0.75, above, font=\scriptsize\itshape, text=gray] {conversation};
+  \draw[->, thick, jamaicagreen]
+    (router.south) -- (create.north)
+    node[midway, left, font=\scriptsize\itshape, text=gray] {create};
+  \draw[->, thick, jamaicagreen]
+    (router.south) -- (modify.north)
+    node[midway, right, font=\scriptsize\itshape, text=gray] {modify};
+  \draw[->, thick, jamaicagreen]
+    (router.south) -- ++(0,-0.5) -| (meteo.north)
+    node[pos=0.75, above, font=\scriptsize\itshape, text=gray] {weather};
+
+  % ── Create program sub-steps ──
+  \node[substep] (c1) at (-1.8, -5.6) {Étape 1 : jours};
+  \node[substep] (c2) at (-1.8, -6.5) {Étape 2 : séances + météo};
+  \node[substep] (c3) at (-1.8, -7.4) {Étape 3 : périodisation};
+  \node[substep] (c4) at (-1.8, -8.3) {Étape 4 : présentation};
+
+  \draw[->, thin, jamaicagold] (create.south) -- (c1.north);
+  \draw[->, thin, jamaicagold] (c1) -- (c2);
+  \draw[->, thin, jamaicagold] (c2) -- (c3);
+  \draw[->, thin, jamaicagold] (c3) -- (c4);
+
+  % ── Modify program sub-steps ──
+  \node[substep] (m1) at (1.8, -5.6) {Étape 1 : analyse};
+  \node[substep] (m2) at (1.8, -6.5) {Étape 2 : réponse};
+
+  \draw[->, thin, jamaicagold] (modify.south) -- (m1.north);
+  \draw[->, thin, jamaicagold] (m1) -- (m2);
+
+  % ── Legend ──
+  \node[font=\scriptsize, text=gray, align=center] at (0, -9.3)
+    {Les cercles dorés indiquent le nombre d'appels LLM par handler};
+
+\end{tikzpicture}
+\caption{Pipeline de routage et handlers LLM}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Détail du pipeline de création de programme}
+
+Le handler \texttt{create\_program} effectue \textbf{4 appels LLM séquentiels},
+chacun spécialisé dans une décision de coaching. Entre chaque appel, Python
+applique des garde-fous (validation de pace, volume max, types de séance).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{c l X c}
+\toprule
+\textbf{Étape} & \textbf{Décision} & \textbf{Entrée} & \textbf{Temp.} \\
+\midrule
+1 & Choix des jours & Profil (niveau, dispo, objectif, blessures) & 0.3 \\
+2 & Définition des séances & Jours choisis + météo 7j + profil & 0.2 \\
+3 & Périodisation & Nombre de semaines + niveau + blessures & 0.3 \\
+4 & Présentation & Toutes les données calculées & 0.7 \\
+\bottomrule
+\end{tabularx}
+\caption{Les 4 étapes LLM de la création de programme}
+\end{table}
+
+L'étape 4 laisse une \textbf{liberté créative totale} au LLM : il rédige
+l'intégralité du message de présentation (tableaux, emojis, ton coach
+enthousiaste). Python n'ajoute rien au message final.
+
+% ══════════════════════════════════════════════════════════
+\section{Composants techniques}
+
+\subsection{Frontend — React 18 + Vite + TailwindCSS}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{Page} & \textbf{Route} & \textbf{Rôle} \\
+\midrule
+Dashboard   & \texttt{/}              & Accueil : stats, prochaine séance, actions rapides \\
+Chat        & \texttt{/chat}          & Chat WebSocket temps réel avec le coach IA \\
+Calendar    & \texttt{/calendar}      & Calendrier mensuel/semaine (react-big-calendar) \\
+SessionDetail & \texttt{/session/:id} & Détail d'une séance + formulaire de feedback \\
+Profile     & \texttt{/profile}       & Profil coureur + génération/suppression de programme \\
+\bottomrule
+\end{tabularx}
+\caption{Pages de l'application}
+\end{table}
+
+\textbf{Points notables :}
+\begin{itemize}[leftmargin=1.2cm]
+  \item Les réponses du coach sont rendues en \textbf{Markdown} (react-markdown + remark-gfm)
+    avec support des tableaux GFM, listes, gras, emojis.
+  \item \textbf{Audio bidirectionnel} : STT (push-to-talk via MediaRecorder → faster-whisper)
+    et TTS (Piper, voix française \texttt{siwis-medium}).
+  \item \textbf{Streaming d'étapes} : pendant la création d'un programme, le frontend
+    affiche les messages de progression intermédiaires (``type: step'').
+  \item Thème visuel \textbf{jamaïcain} : vert (\texttt{\#009B3A}) pour les actions,
+    or (\texttt{\#FED100}) pour le logo, fond crème (\texttt{\#FAF8F5}).
+\end{itemize}
+
+\subsection{Backend — FastAPI + SQLAlchemy}
+
+Le backend expose 5 groupes de routes sous le préfixe \texttt{/api} :
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{Router} & \textbf{Endpoints} & \textbf{Rôle} \\
+\midrule
+profile  & CRUD \texttt{/profile}  & Gestion du profil coureur \\
+program  & \texttt{/program/generate}, GET, DELETE & Génération IA + récupération de programmes \\
+sessions & \texttt{/session/:id/feedback} & Séances + feedback + recommandation IA \\
+chat     & WebSocket \texttt{/chat/:userId} & Chat temps réel + historique HTTP \\
+audio    & \texttt{/tts}, \texttt{/stt} & Text-to-Speech et Speech-to-Text \\
+\bottomrule
+\end{tabularx}
+\caption{Routes du backend}
+\end{table}
+
+\subsection{Base de données — SQLite (5 tables)}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    every node/.style={font=\footnotesize},
+    table/.style={
+      rectangle, rounded corners=3pt, draw=dbamber, fill=dbamber!8,
+      minimum width=2.8cm, minimum height=0.8cm, align=center,
+      line width=0.6pt
+    },
+  ]
+
+  \node[table] (users) {\textbf{user\_profiles}};
+  \node[table, right=2.0cm of users] (programs) {\textbf{training\_programs}};
+  \node[table, right=2.0cm of programs] (sessions) {\textbf{sessions}};
+  \node[table, right=2.0cm of sessions] (feedback) {\textbf{session\_feedbacks}};
+  \node[table, below=1.0cm of users] (chat) {\textbf{chat\_messages}};
+
+  \draw[->, thick] (users) -- node[above, font=\tiny] {1:N} (programs);
+  \draw[->, thick] (programs) -- node[above, font=\tiny] {1:N} (sessions);
+  \draw[->, thick] (sessions) -- node[above, font=\tiny] {1:1} (feedback);
+  \draw[->, thick] (users) -- node[left, font=\tiny] {1:N} (chat);
+
+\end{tikzpicture}
+\caption{Schéma relationnel de la base de données}
+\label{fig:db}
+\end{figure}
+
+\begin{itemize}[leftmargin=1.2cm]
+  \item \textbf{user\_profiles} — Profil coureur : nom, âge, poids, niveau, objectif,
+    jours disponibles, ville, blessures.
+  \item \textbf{training\_programs} — Programme multi-semaines avec statut
+    (\texttt{active}/\texttt{completed}/\texttt{paused}).
+  \item \textbf{sessions} — Séance individuelle : date, type (\texttt{easy\_run},
+    \texttt{tempo}, \texttt{interval}, \texttt{long\_run}, \texttt{recovery}),
+    distance, allure, description.
+  \item \textbf{session\_feedbacks} — Retour post-séance : durée réelle, allure réelle,
+    ressenti (1-10), commentaire, \textbf{recommandation IA}.
+  \item \textbf{chat\_messages} — Historique de conversation user/assistant.
+\end{itemize}
+
+\subsection{LLM — Ollama + litellm}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+\textbf{Paramètre} & \textbf{Valeur} \\
+\midrule
+Modèle par défaut     & \texttt{ministral-3:3b} (Mac M2) / \texttt{qwen2.5:1.5b} (Beelink) \\
+Interface             & litellm → Ollama (provider \texttt{ollama\_chat}) \\
+Contexte              & 4096 tokens \\
+Température           & 0.1 (routeur) — 0.2 (JSON) — 0.3 (planification) — 0.7 (texte libre) \\
+Format JSON           & Extraction multi-stratégie (direct, fenced block, regex) \\
+\bottomrule
+\end{tabularx}
+\caption{Configuration LLM}
+\end{table}
+
+\subsection{Observabilité — Langfuse}
+
+Langfuse fournit une \textbf{traçabilité complète} de chaque interaction LLM :
+
+\begin{itemize}[leftmargin=1.2cm]
+  \item Chaque message utilisateur génère un \textbf{trace\_id} unique (UUID).
+  \item Tous les appels LLM déclenchés par ce message (routeur + handler)
+    sont regroupés sous le même trace.
+  \item Les callbacks \texttt{litellm.success\_callback = ["langfuse"]} envoient
+    automatiquement : modèle, prompt, réponse, latence, tokens.
+  \item L'auto-provisioning Docker crée le compte admin, le projet et les clés API
+    au premier démarrage — aucune configuration manuelle.
+  \item Interface web accessible sur \texttt{http://localhost:3001}.
+\end{itemize}
+
+\subsection{Audio — TTS et STT}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{l l l X}
+\toprule
+\textbf{Service} & \textbf{Technologie} & \textbf{Modèle} & \textbf{Détails} \\
+\midrule
+TTS & Piper TTS  & \texttt{fr\_FR-siwis-medium} & Voix française, synthèse WAV, 100\% local. Le markdown est nettoyé avant synthèse. \\
+STT & faster-whisper & \texttt{base} & Transcription française, beam\_size=5, filtre VAD, CPU int8. \\
+\bottomrule
+\end{tabularx}
+\caption{Services audio}
+\end{table}
+
+\subsection{Météo — Open-Meteo}
+
+L'API \textbf{Open-Meteo} (gratuite, sans clé) fournit les prévisions à 7 jours
+(température, précipitations, vent). Ces données sont :
+
+\begin{enumerate}[leftmargin=1.2cm]
+  \item Injectées dans le prompt de l'\textbf{étape 2} (création de programme) :
+    le LLM évite de programmer des séances difficiles les jours de pluie.
+  \item Utilisées par le handler \textbf{weather} pour donner des conseils
+    personnalisés (jours idéaux, équipement, horaires).
+  \item Passées au handler \textbf{modify\_program} pour les ajustements contextuels.
+\end{enumerate}
+
+% ══════════════════════════════════════════════════════════
+\section{Flux de données complet}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    node distance=0.5cm,
+    every node/.style={font=\footnotesize},
+    step/.style={
+      rectangle, rounded corners=3pt, draw=llmblue!60, fill=llmblue!5,
+      minimum width=10cm, minimum height=0.7cm, align=left,
+      line width=0.5pt, text width=9.5cm
+    },
+  ]
+
+  \node[step] (s1) {1. \textbf{Frontend} envoie \texttt{\{message: "..."\}} via WebSocket};
+  \node[step, below=0.3cm of s1] (s2) {2. \textbf{chat.py} persiste le message + génère un \texttt{trace\_id} UUID};
+  \node[step, below=0.3cm of s2] (s3) {3. \textbf{Router LLM} classifie l'intention (1 appel LLM, temp=0.1)};
+  \node[step, below=0.3cm of s3] (s4) {4. \textbf{Dispatch} vers le handler approprié (dans un thread)};
+  \node[step, below=0.3cm of s4] (s5) {5. \textbf{Handler} exécute 1-4 appels LLM + accès DB/météo};
+  \node[step, below=0.3cm of s5] (s6) {6. Messages \texttt{"step"} streamés au frontend pendant l'exécution};
+  \node[step, below=0.3cm of s6] (s7) {7. Réponse finale persistée en DB + envoyée au frontend};
+  \node[step, below=0.3cm of s7] (s8) {8. \textbf{Langfuse} reçoit automatiquement les traces via callbacks litellm};
+
+  \foreach \i/\j in {s1/s2, s2/s3, s3/s4, s4/s5, s5/s6, s6/s7, s7/s8} {
+    \draw[->, thin, gray] (\i.south) -- (\j.north);
+  }
+
+\end{tikzpicture}
+\caption{Flux de données pour un message utilisateur}
+\label{fig:dataflow}
+\end{figure}
+
+% ══════════════════════════════════════════════════════════
+\section{Déploiement}
+
+\subsection{Docker Compose — Services}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{l l l X}
+\toprule
+\textbf{Service} & \textbf{Image} & \textbf{Port} & \textbf{Rôle} \\
+\midrule
+frontend    & Build \texttt{./frontend}  & 3000 & React servi par nginx (SPA fallback + proxy API) \\
+backend     & Build \texttt{./backend}   & 8000 & FastAPI + pipeline LLM + audio \\
+ollama      & \texttt{ollama/ollama}      & 11434 & Serveur d'inférence LLM \\
+ollama-init & \texttt{ollama/ollama}      & — & Téléchargement du modèle au 1\up{er} démarrage \\
+langfuse    & \texttt{langfuse/langfuse:2}& 3001 & Observabilité LLM (auto-provisionné) \\
+langfuse-db & \texttt{postgres:16-alpine} & — & Base PostgreSQL pour Langfuse \\
+\bottomrule
+\end{tabularx}
+\caption{Services Docker Compose}
+\end{table}
+
+\subsection{Démarrage rapide}
+
+\begin{lstlisting}[language=bash]
+git clone git@github.com:gorreclu/DATA12_Projet_IAGen.git
+cd usain-bot
+cp .env.example .env
+docker compose up -d
+# Attendre le telechargement du modele (~5 min au 1er lancement)
+docker compose logs -f ollama-init
+\end{lstlisting}
+
+L'application est accessible sur \texttt{http://localhost:3000}, l'API sur
+\texttt{http://localhost:8000/docs}, et Langfuse sur \texttt{http://localhost:3001}
+(login : \texttt{admin@usainbot.local} / \texttt{admin123456}).
+
+% ══════════════════════════════════════════════════════════
+\section{Stack technologique}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{Couche} & \textbf{Technologie} & \textbf{Rôle} \\
+\midrule
+Frontend     & React 18 + Vite + TailwindCSS  & Interface web SPA \\
+Calendrier   & react-big-calendar + moment    & Vue mensuelle/semaine des séances \\
+Markdown     & react-markdown + remark-gfm    & Rendu des réponses IA (tableaux, listes) \\
+Backend      & FastAPI 0.115 + SQLAlchemy 2.0  & API REST + WebSocket \\
+Base de données & SQLite                       & Stockage léger, fichier unique \\
+LLM          & Ollama + litellm 1.51          & Inférence locale, wrapper unifié \\
+TTS          & Piper TTS (fr\_FR-siwis-medium) & Synthèse vocale française \\
+STT          & faster-whisper (base)           & Reconnaissance vocale française \\
+Météo        & Open-Meteo API                  & Prévisions 7 jours (gratuit, sans clé) \\
+Monitoring   & Langfuse 2 + PostgreSQL         & Traçabilité LLM \\
+Conteneurisation & Docker Compose              & Orchestration de tous les services \\
+\bottomrule
+\end{tabularx}
+\caption{Stack technologique complète}
+\end{table}
+
+\end{document}

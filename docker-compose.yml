@@ -1,0 +1,108 @@
+services:
+  # ============================================
+  # Frontend - React app served by nginx
+  # ============================================
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # ============================================
+  # Backend - FastAPI + LLM pipeline + TTS/STT
+  # ============================================
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - backend_data:/app/data
+    depends_on:
+      - ollama
+    environment:
+      - OLLAMA_HOST=ollama:11434
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-ministral-3:3b}
+      - DATABASE_URL=sqlite:///./data/db.sqlite
+      - WHISPER_MODEL=${WHISPER_MODEL:-base}
+      - PIPER_MODELS_DIR=/app/data/piper-models
+      - PIPER_VOICE=fr_FR-siwis-medium
+      - LANGFUSE_ENABLED=${LANGFUSE_ENABLED:-true}
+      - LANGFUSE_HOST=http://langfuse:3000
+      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY:-}
+      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY:-}
+    restart: unless-stopped
+
+  # ============================================
+  # Ollama - LLM inference server
+  # ============================================
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    # Uncomment for GPU support (NVIDIA):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #      devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  # ============================================
+  # Ollama model pull - init container
+  # ============================================
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      - ollama
+    restart: "no"
+    entrypoint: >
+      sh -c "
+        echo 'Waiting for Ollama to be ready...'
+        sleep 10
+        echo 'Pulling model ${OLLAMA_MODEL:-ministral-3:3b}...'
+        ollama pull ${OLLAMA_MODEL:-ministral-3:3b} || true
+        echo 'Model ready!'
+      "
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+
+  # ============================================
+  # Langfuse - LLM Observability & Monitoring
+  # ============================================
+  langfuse:
+    image: langfuse/langfuse:2
+    ports:
+      - "3001:3000"
+    depends_on:
+      - langfuse-db
+    environment:
+      - DATABASE_URL=postgresql://langfuse:langfuse@langfuse-db:5432/langfuse
+      - NEXTAUTH_URL=http://localhost:3001
+      - NEXTAUTH_SECRET=${LANGFUSE_NEXTAUTH_SECRET:-mysecretkey123456}
+      - SALT=${LANGFUSE_SALT:-mysalt123456}
+      - TELEMETRY_ENABLED=false
+    restart: unless-stopped
+
+  # ============================================
+  # PostgreSQL - for Langfuse
+  # ============================================
+  langfuse-db:
+    image: postgres:16-alpine
+    volumes:
+      - langfuse_db_data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=langfuse
+      - POSTGRES_USER=langfuse
+      - POSTGRES_PASSWORD=langfuse
+    restart: unless-stopped
+
+volumes:
+  backend_data:
+  ollama_data:
+  langfuse_db_data:

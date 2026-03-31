@@ -1,0 +1,89 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-cream-100 text-jamaica-black antialiased;
+  }
+}
+
+/* React Big Calendar custom theme - Jamaican colors */
+.rbc-calendar {
+  @apply bg-white rounded-2xl shadow-sm border border-cream-200;
+}
+
+.rbc-toolbar {
+  @apply mb-4 flex-wrap gap-2;
+}
+
+.rbc-toolbar button {
+  @apply px-4 py-2 rounded-lg text-sm font-medium transition-colors;
+  @apply border border-cream-300 text-jamaica-black bg-white;
+  @apply hover:bg-jamaica-green-light hover:border-jamaica-green;
+}
+
+.rbc-toolbar button.rbc-active {
+  @apply bg-jamaica-green text-white border-jamaica-green-dark font-semibold;
+}
+
+.rbc-header {
+  @apply py-3 text-sm font-semibold text-jamaica-black border-b border-cream-200;
+}
+
+.rbc-today {
+  @apply bg-jamaica-green-light/30;
+}
+
+.rbc-event {
+  @apply rounded-lg px-2 py-1 text-xs font-medium border-0;
+}
+
+.rbc-event.easy_run {
+  @apply bg-jamaica-green-light text-jamaica-green-dark;
+}
+
+.rbc-event.tempo {
+  @apply bg-amber-100 text-amber-800;
+}
+
+.rbc-event.interval {
+  @apply bg-red-100 text-red-800;
+}
+
+.rbc-event.long_run {
+  @apply bg-blue-100 text-blue-800;
+}
+
+.rbc-event.recovery {
+  @apply bg-purple-100 text-purple-800;
+}
+
+.rbc-event.rest {
+  @apply bg-cream-200 text-gray-500;
+}
+
+.rbc-off-range-bg {
+  @apply bg-cream-50;
+}
+
+.rbc-date-cell {
+  @apply text-right pr-2 pt-1;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  @apply bg-cream-100;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply bg-cream-300 rounded-full;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-jamaica-green-dark;
+}

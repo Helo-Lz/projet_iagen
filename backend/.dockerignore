@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.git
+.gitignore
+*.md
+.env*
+data/db.sqlite
+data/piper-models/
